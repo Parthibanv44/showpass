@@ -19,3 +19,7 @@ management:
     web:
       exposure:
         include: health,info
+showpass:
+  jwt:
+    secret: ${JWT_SECRET}
+    expiration: 900000
