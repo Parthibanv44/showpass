@@ -9,9 +9,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
 @Document(collection = "users")
 public class User extends BaseDocument {
 
-    @Id
-    private String id;
-
     private String name;
 
     @Indexed(unique = true)
@@ -32,14 +29,6 @@ public class User extends BaseDocument {
 
     public void setEmail(String email) {
         this.email = email;
-    }
-
-    public String getId() {
-        return id;
-    }
-
-    public void setId(String id) {
-        this.id = id;
     }
 
     public String getName() {
