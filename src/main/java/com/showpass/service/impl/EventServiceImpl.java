@@ -2,6 +2,7 @@
 package com.showpass.service.impl;
 
 import com.showpass.dto.request.EventRequest;
+import com.showpass.dto.request.EventUpdateRequest;
 import com.showpass.dto.response.EventResponse;
 import com.showpass.exception.BadRequestException;
 import com.showpass.exception.ForbiddenException;
@@ -64,12 +65,26 @@ public class EventServiceImpl implements EventService {
     }
 
     @Override
-    public EventResponse getEventById(String eventId) {
+    public EventResponse getEventById(String eventId, String requesterEmail) {
 
-        Event event = eventRepository.findById(eventId)
-                .orElseThrow(() ->
-                        new ResourceNotFoundException("Event not found")
-                );
+        Event event = findEvent(eventId);
+
+        // Published events are publicly visible.
+        if (event.getStatus() == EventStatus.PUBLISHED) {
+            return mapToResponse(event);
+        }
+
+        // Draft and cancelled events are visible only to their owner.
+        User requester = userRepository.findByEmail(
+                requesterEmail.trim().toLowerCase(Locale.ROOT)
+        ).orElseThrow(() ->
+                new ResourceNotFoundException("Event not found")
+        );
+
+        if (!event.getOrganizerId().equals(requester.getId())
+                || requester.getRole() != UserRole.ORGANIZER) {
+            throw new ResourceNotFoundException("Event not found");
+        }
 
         return mapToResponse(event);
     }
@@ -99,6 +114,144 @@ public class EventServiceImpl implements EventService {
                 .map(this::mapToResponse)
                 .toList();
     }
+
+
+    @Override
+    public EventResponse updateEvent(
+            String eventId,
+            EventUpdateRequest request,
+            String organizerEmail
+    ) {
+        User organizer = findOrganizer(organizerEmail);
+
+        Event event = findEvent(eventId);
+
+        validateOwnership(event, organizer);
+
+        if (event.getStatus() != EventStatus.DRAFT) {
+            throw new BadRequestException(
+                    "Only draft events can be updated"
+            );
+        }
+
+        validateEventDates(
+                request.getStartDateTime(),
+                request.getEndDateTime()
+        );
+
+        event.setTitle(request.getTitle().trim());
+        event.setDescription(request.getDescription());
+        event.setCategory(request.getCategory().trim());
+        event.setStartDateTime(request.getStartDateTime());
+        event.setEndDateTime(request.getEndDateTime());
+
+        return mapToResponse(eventRepository.save(event));
+    }
+
+    @Override
+    public EventResponse publishEvent(
+            String eventId,
+            String organizerEmail
+    ) {
+        User organizer = findOrganizer(organizerEmail);
+
+        Event event = findEvent(eventId);
+
+        validateOwnership(event, organizer);
+
+        if (event.getStatus() != EventStatus.DRAFT) {
+            throw new BadRequestException(
+                    "Only draft events can be published"
+            );
+        }
+
+        validateEventDates(
+                event.getStartDateTime(),
+                event.getEndDateTime()
+        );
+
+        boolean venueUnavailable =
+                eventRepository
+                        .existsByVenueIdAndStatusAndStartDateTimeLessThanAndEndDateTimeGreaterThanAndIdNot(
+                                event.getVenueId(),
+                                EventStatus.PUBLISHED,
+                                event.getEndDateTime(),
+                                event.getStartDateTime(),
+                                event.getId()
+                        );
+
+        if (venueUnavailable) {
+            throw new BadRequestException(
+                    "Venue is already booked for the selected time"
+            );
+        }
+
+        event.setStatus(EventStatus.PUBLISHED);
+
+        return mapToResponse(eventRepository.save(event));
+    }
+
+    @Override
+    public EventResponse cancelEvent(
+            String eventId,
+            String organizerEmail
+    ) {
+        User organizer = findOrganizer(organizerEmail);
+
+        Event event = findEvent(eventId);
+
+        validateOwnership(event, organizer);
+
+        if (event.getStatus() != EventStatus.PUBLISHED) {
+            throw new BadRequestException(
+                    "Only published events can be cancelled"
+            );
+        }
+
+        event.setStatus(EventStatus.CANCELLED);
+
+        return mapToResponse(eventRepository.save(event));
+    }
+
+
+    private User findOrganizer(String organizerEmail) {
+        User organizer = userRepository.findByEmail(
+                organizerEmail.trim().toLowerCase(Locale.ROOT)
+        ).orElseThrow(() ->
+                new ResourceNotFoundException("Organizer not found")
+        );
+
+        validateOrganizer(organizer);
+
+        return organizer;
+    }
+
+    private Event findEvent(String eventId) {
+        return eventRepository.findById(eventId)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("Event not found")
+                );
+    }
+
+    private void validateOwnership(Event event, User organizer) {
+        if (!event.getOrganizerId().equals(organizer.getId())) {
+            throw new ForbiddenException(
+                    "You are not authorized to manage this event"
+            );
+        }
+    }
+
+    private void validateEventDates(
+            java.time.Instant startDateTime,
+            java.time.Instant endDateTime
+    ) {
+        if (!endDateTime.isAfter(startDateTime)) {
+            throw new BadRequestException(
+                    "Event end date must be after start date"
+            );
+        }
+    }
+
 
     private void validateOrganizer(User organizer) {
 

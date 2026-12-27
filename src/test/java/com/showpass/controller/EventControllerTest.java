@@ -23,7 +23,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(controllers = EventController.class)
-@AutoConfigureMockMvc(addFilters = false)
 class EventControllerTest {
 
     @Autowired
@@ -73,13 +72,20 @@ class EventControllerTest {
                 Instant.now()
         );
 
-        when(eventService.getEventById("event123"))
-                .thenReturn(response);
+        when(eventService.getEventById(
+                "event123",
+                "organizer@example.com"
+        )).thenReturn(response);
 
         mockMvc.perform(get("/api/v1/events/event123"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value("event123"))
                 .andExpect(jsonPath("$.title").value("Music Festival"));
+
+        verify(eventService).getEventById(
+                "event123",
+                "organizer@example.com"
+        );
     }
 
     @Test

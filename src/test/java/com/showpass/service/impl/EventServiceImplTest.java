@@ -2,6 +2,7 @@
 package com.showpass.service.impl;
 
 import com.showpass.dto.request.EventRequest;
+import com.showpass.dto.request.EventUpdateRequest;
 import com.showpass.dto.response.EventResponse;
 import com.showpass.exception.BadRequestException;
 import com.showpass.exception.ForbiddenException;
@@ -154,7 +155,7 @@ class EventServiceImplTest {
         when(eventRepository.findById("event-101"))
                 .thenReturn(Optional.of(event));
 
-        EventResponse response = eventService.getEventById("event-101");
+        EventResponse response = eventService.getEventById("event-101", "organizer@example.com");
 
         assertNotNull(response);
         assertEquals("event-101", response.getId());
@@ -173,7 +174,10 @@ class EventServiceImplTest {
                 .thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class,
-                () -> eventService.getEventById("invalid-event"));
+                () -> eventService.getEventById(
+                        "invalid-event",
+                        "organizer@example.com"
+                ));
 
         verify(eventRepository, times(1))
                 .findById("invalid-event");
@@ -236,6 +240,397 @@ class EventServiceImplTest {
 
         verify(eventRepository, times(1))
                 .findByOrganizerId("organizer-101");
+    }
+
+    private Event createTestEvent(EventStatus status) {
+        Event event = new Event();
+
+        event.setId("event-101");
+        event.setTitle("Java Developer Conference");
+        event.setDescription("A technology conference");
+        event.setCategory("Technology");
+        event.setOrganizerId("organizer-101");
+        event.setVenueId("venue-101");
+        event.setStartDateTime(
+                Instant.parse("2027-06-15T09:00:00Z")
+        );
+        event.setEndDateTime(
+                Instant.parse("2027-06-15T18:00:00Z")
+        );
+        event.setStatus(status);
+
+        return event;
+    }
+
+    private EventUpdateRequest createUpdateRequest() {
+        EventUpdateRequest request = new EventUpdateRequest();
+
+        request.setTitle("Updated Java Conference");
+        request.setDescription("Updated conference description");
+        request.setCategory("Technology");
+        request.setStartDateTime(
+                Instant.parse("2027-07-15T09:00:00Z")
+        );
+        request.setEndDateTime(
+                Instant.parse("2027-07-15T18:00:00Z")
+        );
+
+        return request;
+    }
+
+    @Test
+    void updateEvent_shouldRejectAnotherOrganizersEvent() {
+
+        Event event = createTestEvent(EventStatus.DRAFT);
+        event.setOrganizerId("another-organizer");
+
+        when(userRepository.findByEmail("organizer@example.com"))
+                .thenReturn(Optional.of(organizer));
+
+        when(eventRepository.findById("event-101"))
+                .thenReturn(Optional.of(event));
+
+        assertThrows(ForbiddenException.class, () ->
+                eventService.updateEvent(
+                        "event-101",
+                        createUpdateRequest(),
+                        "organizer@example.com"
+                )
+        );
+
+        verify(eventRepository, never()).save(any(Event.class));
+    }
+
+    @Test
+    void updateEvent_shouldRejectPublishedEvent() {
+
+        Event event = createTestEvent(EventStatus.PUBLISHED);
+
+        when(userRepository.findByEmail("organizer@example.com"))
+                .thenReturn(Optional.of(organizer));
+
+        when(eventRepository.findById("event-101"))
+                .thenReturn(Optional.of(event));
+
+        assertThrows(BadRequestException.class, () ->
+                eventService.updateEvent(
+                        "event-101",
+                        createUpdateRequest(),
+                        "organizer@example.com"
+                )
+        );
+
+        verify(eventRepository, never()).save(any(Event.class));
+    }
+
+    @Test
+    void updateEvent_shouldRejectInvalidDateRange() {
+
+        Event event = createTestEvent(EventStatus.DRAFT);
+
+        EventUpdateRequest request = createUpdateRequest();
+        request.setEndDateTime(
+                Instant.parse("2027-07-15T08:00:00Z")
+        );
+
+        when(userRepository.findByEmail("organizer@example.com"))
+                .thenReturn(Optional.of(organizer));
+
+        when(eventRepository.findById("event-101"))
+                .thenReturn(Optional.of(event));
+
+        assertThrows(BadRequestException.class, () ->
+                eventService.updateEvent(
+                        "event-101",
+                        request,
+                        "organizer@example.com"
+                )
+        );
+
+        verify(eventRepository, never()).save(any(Event.class));
+    }
+
+    @Test
+    void cancelEvent_shouldRejectDraftEvent() {
+
+        Event event = createTestEvent(EventStatus.DRAFT);
+
+        when(userRepository.findByEmail("organizer@example.com"))
+                .thenReturn(Optional.of(organizer));
+
+        when(eventRepository.findById("event-101"))
+                .thenReturn(Optional.of(event));
+
+        assertThrows(BadRequestException.class, () ->
+                eventService.cancelEvent(
+                        "event-101",
+                        "organizer@example.com"
+                )
+        );
+
+        verify(eventRepository, never()).save(any(Event.class));
+    }
+
+    @Test
+    void updateEvent_shouldUpdateDraftEventSuccessfully() {
+        Event event = createTestEvent(EventStatus.DRAFT);
+
+        EventUpdateRequest request = new EventUpdateRequest();
+        request.setTitle("Updated Java Conference");
+        request.setDescription("Updated description");
+        request.setCategory("Technology");
+        request.setStartDateTime(Instant.parse("2027-07-15T09:00:00Z"));
+        request.setEndDateTime(Instant.parse("2027-07-15T18:00:00Z"));
+
+        when(userRepository.findByEmail("organizer@example.com"))
+                .thenReturn(Optional.of(organizer));
+        when(eventRepository.findById("event-101"))
+                .thenReturn(Optional.of(event));
+        when(eventRepository.save(any(Event.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        EventResponse response = eventService.updateEvent(
+                "event-101", request, "organizer@example.com");
+
+        assertEquals("Updated Java Conference", response.getTitle());
+        assertEquals(EventStatus.DRAFT, response.getStatus());
+    }
+
+    @Test
+    void publishEvent_shouldPublishDraftEventSuccessfully() {
+        Event event = createTestEvent(EventStatus.DRAFT);
+
+        when(userRepository.findByEmail("organizer@example.com"))
+                .thenReturn(Optional.of(organizer));
+        when(eventRepository.findById("event-101"))
+                .thenReturn(Optional.of(event));
+        when(eventRepository.save(any(Event.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        EventResponse response = eventService.publishEvent(
+                "event-101", "organizer@example.com");
+
+        assertEquals(EventStatus.PUBLISHED, response.getStatus());
+    }
+
+    @Test
+    void publishEvent_shouldRejectAlreadyPublishedEvent() {
+        Event event = createTestEvent(EventStatus.PUBLISHED);
+
+        when(userRepository.findByEmail("organizer@example.com"))
+                .thenReturn(Optional.of(organizer));
+        when(eventRepository.findById("event-101"))
+                .thenReturn(Optional.of(event));
+
+        assertThrows(BadRequestException.class, () ->
+                eventService.publishEvent("event-101", "organizer@example.com"));
+
+        verify(eventRepository, never()).save(any(Event.class));
+    }
+
+    @Test
+    void cancelEvent_shouldCancelPublishedEventSuccessfully() {
+        Event event = createTestEvent(EventStatus.PUBLISHED);
+
+        when(userRepository.findByEmail("organizer@example.com"))
+                .thenReturn(Optional.of(organizer));
+        when(eventRepository.findById("event-101"))
+                .thenReturn(Optional.of(event));
+        when(eventRepository.save(any(Event.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        EventResponse response = eventService.cancelEvent(
+                "event-101", "organizer@example.com");
+
+        assertEquals(EventStatus.CANCELLED, response.getStatus());
+    }
+
+    @Test
+    void cancelEvent_shouldRejectAlreadyCancelledEvent() {
+        Event event = createTestEvent(EventStatus.CANCELLED);
+
+        when(userRepository.findByEmail("organizer@example.com"))
+                .thenReturn(Optional.of(organizer));
+        when(eventRepository.findById("event-101"))
+                .thenReturn(Optional.of(event));
+
+        assertThrows(BadRequestException.class, () ->
+                eventService.cancelEvent("event-101", "organizer@example.com"));
+
+        verify(eventRepository, never()).save(any(Event.class));
+    }
+
+    @Test
+    void cancelEvent_shouldRejectDifferentOrganizer() {
+        Event event = createTestEvent(EventStatus.PUBLISHED);
+
+        User anotherOrganizer = new User();
+        anotherOrganizer.setId("organizer-202");
+        anotherOrganizer.setEmail("another@example.com");
+        anotherOrganizer.setRole(UserRole.ORGANIZER);
+        anotherOrganizer.setActive(true);
+
+        when(userRepository.findByEmail("another@example.com"))
+                .thenReturn(Optional.of(anotherOrganizer));
+        when(eventRepository.findById("event-101"))
+                .thenReturn(Optional.of(event));
+
+        assertThrows(ForbiddenException.class, () ->
+                eventService.cancelEvent("event-101", "another@example.com"));
+
+        verify(eventRepository, never()).save(any(Event.class));
+    }
+
+
+    @Test
+    void publishEvent_shouldRejectCancelledEvent() {
+        Event event = createTestEvent(EventStatus.CANCELLED);
+
+        when(userRepository.findByEmail("organizer@example.com"))
+                .thenReturn(Optional.of(organizer));
+        when(eventRepository.findById("event-101"))
+                .thenReturn(Optional.of(event));
+
+        assertThrows(BadRequestException.class, () ->
+                eventService.publishEvent(
+                        "event-101",
+                        "organizer@example.com"
+                ));
+
+        verify(eventRepository, never()).save(any(Event.class));
+    }
+
+    @Test
+    void updateEvent_shouldRejectCancelledEvent() {
+        Event event = createTestEvent(EventStatus.CANCELLED);
+
+        when(userRepository.findByEmail("organizer@example.com"))
+                .thenReturn(Optional.of(organizer));
+        when(eventRepository.findById("event-101"))
+                .thenReturn(Optional.of(event));
+
+        assertThrows(BadRequestException.class, () ->
+                eventService.updateEvent(
+                        "event-101",
+                        createUpdateRequest(),
+                        "organizer@example.com"
+                ));
+
+        verify(eventRepository, never()).save(any(Event.class));
+    }
+
+    @Test
+    void updateEvent_shouldRejectCustomer() {
+        organizer.setRole(UserRole.CUSTOMER);
+
+        when(userRepository.findByEmail("organizer@example.com"))
+                .thenReturn(Optional.of(organizer));
+
+        assertThrows(ForbiddenException.class, () ->
+                eventService.updateEvent(
+                        "event-101",
+                        createUpdateRequest(),
+                        "organizer@example.com"
+                ));
+
+        verify(eventRepository, never()).save(any(Event.class));
+        verify(eventRepository, never()).findById(anyString());
+    }
+
+    @Test
+    void publishEvent_shouldRejectCustomer() {
+        organizer.setRole(UserRole.CUSTOMER);
+
+        when(userRepository.findByEmail("organizer@example.com"))
+                .thenReturn(Optional.of(organizer));
+
+        assertThrows(ForbiddenException.class, () ->
+                eventService.publishEvent(
+                        "event-101",
+                        "organizer@example.com"
+                ));
+
+        verify(eventRepository, never()).save(any(Event.class));
+        verify(eventRepository, never()).findById(anyString());
+    }
+
+    @Test
+    void cancelEvent_shouldRejectCustomer() {
+        organizer.setRole(UserRole.CUSTOMER);
+
+        when(userRepository.findByEmail("organizer@example.com"))
+                .thenReturn(Optional.of(organizer));
+
+        assertThrows(ForbiddenException.class, () ->
+                eventService.cancelEvent(
+                        "event-101",
+                        "organizer@example.com"
+                ));
+
+        verify(eventRepository, never()).save(any(Event.class));
+        verify(eventRepository, never()).findById(anyString());
+    }
+
+    @Test
+    void publishEvent_shouldRejectOverlappingVenueBooking() {
+        Event event = createTestEvent(EventStatus.DRAFT);
+
+        when(userRepository.findByEmail("organizer@example.com"))
+                .thenReturn(Optional.of(organizer));
+
+        when(eventRepository.findById("event-101"))
+                .thenReturn(Optional.of(event));
+
+        when(eventRepository
+                .existsByVenueIdAndStatusAndStartDateTimeLessThanAndEndDateTimeGreaterThanAndIdNot(
+                        "venue-101",
+                        EventStatus.PUBLISHED,
+                        event.getEndDateTime(),
+                        event.getStartDateTime(),
+                        "event-101"
+                ))
+                .thenReturn(true);
+
+        assertThrows(BadRequestException.class, () ->
+                eventService.publishEvent(
+                        "event-101",
+                        "organizer@example.com"
+                ));
+
+        verify(eventRepository, never()).save(any(Event.class));
+    }
+
+    @Test
+    void publishEvent_shouldSucceedWhenVenueIsAvailable() {
+        Event event = createTestEvent(EventStatus.DRAFT);
+
+        when(userRepository.findByEmail("organizer@example.com"))
+                .thenReturn(Optional.of(organizer));
+
+        when(eventRepository.findById("event-101"))
+                .thenReturn(Optional.of(event));
+
+        when(eventRepository
+                .existsByVenueIdAndStatusAndStartDateTimeLessThanAndEndDateTimeGreaterThanAndIdNot(
+                        "venue-101",
+                        EventStatus.PUBLISHED,
+                        event.getEndDateTime(),
+                        event.getStartDateTime(),
+                        "event-101"
+                ))
+                .thenReturn(false);
+
+        when(eventRepository.save(any(Event.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        EventResponse response = eventService.publishEvent(
+                "event-101",
+                "organizer@example.com"
+        );
+
+        assertEquals(EventStatus.PUBLISHED, response.getStatus());
+
+        verify(eventRepository).save(any(Event.class));
     }
 
 }

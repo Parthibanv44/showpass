@@ -2,6 +2,7 @@
 package com.showpass.controller;
 
 import com.showpass.dto.request.EventRequest;
+import com.showpass.dto.request.EventUpdateRequest;
 import com.showpass.dto.response.EventResponse;
 import com.showpass.service.EventService;
 
@@ -41,10 +42,11 @@ public class EventController {
     // Get event by ID
     @GetMapping("/{id}")
     public ResponseEntity<EventResponse> getEventById(
-            @PathVariable String id) {
+            @PathVariable String id,
+            Authentication authentication) {
 
         return ResponseEntity.ok(
-                eventService.getEventById(id)
+                eventService.getEventById(id, authentication.getName())
         );
     }
 
@@ -64,6 +66,50 @@ public class EventController {
 
         return ResponseEntity.ok(
                 eventService.getMyEvents(authentication.getName())
+        );
+    }
+
+    // Update a draft event
+    @PutMapping("/{id}")
+    public ResponseEntity<EventResponse> updateEvent(
+            @PathVariable String id,
+            @Valid @RequestBody EventUpdateRequest request,
+            Authentication authentication
+    ) {
+        return ResponseEntity.ok(
+                eventService.updateEvent(
+                        id,
+                        request,
+                        authentication.getName()
+                )
+        );
+    }
+
+    // Publish a draft event
+    @PatchMapping("/{id}/publish")
+    public ResponseEntity<EventResponse> publishEvent(
+            @PathVariable String id,
+            Authentication authentication
+    ) {
+        return ResponseEntity.ok(
+                eventService.publishEvent(
+                        id,
+                        authentication.getName()
+                )
+        );
+    }
+
+    // Cancel a published event
+    @PatchMapping("/{id}/cancel")
+    public ResponseEntity<EventResponse> cancelEvent(
+            @PathVariable String id,
+            Authentication authentication
+    ) {
+        return ResponseEntity.ok(
+                eventService.cancelEvent(
+                        id,
+                        authentication.getName()
+                )
         );
     }
 }
