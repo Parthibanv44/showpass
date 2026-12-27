@@ -10,19 +10,27 @@ import com.showpass.exception.InvalidCredentialsException;
 import com.showpass.exception.ResourceNotFoundException;
 import com.showpass.model.Event;
 import com.showpass.model.User;
+import com.showpass.model.Venue;
 import com.showpass.model.enums.EventStatus;
 import com.showpass.model.enums.UserRole;
 import com.showpass.repository.EventRepository;
 import com.showpass.repository.UserRepository;
 
+import com.showpass.repository.VenueRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 
@@ -41,6 +49,9 @@ class EventServiceImplTest {
 
     @InjectMocks
     private EventServiceImpl eventService;
+
+    @Mock
+    private VenueRepository venueRepository;
 
     private User organizer;
     private EventRequest eventRequest;
@@ -633,4 +644,133 @@ class EventServiceImplTest {
         verify(eventRepository).save(any(Event.class));
     }
 
+    @Test
+    void searchPublishedEvents_shouldSearchByKeyword() {
+        Pageable pageable = PageRequest.of(0, 10);
+        Event event = createTestEvent(EventStatus.PUBLISHED);
+
+        when(eventRepository.searchPublishedEvents(
+                eq("Java"),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                eq(pageable)
+        )).thenReturn(new PageImpl<>(List.of(event), pageable, 1));
+
+        Page<EventResponse> result = eventService.searchPublishedEvents(
+                "Java", null, null, null, null, pageable
+        );
+
+        assertEquals(1, result.getTotalElements());
+        assertEquals("Java Developer Conference",
+                result.getContent().get(0).getTitle());
+    }
+
+    @Test
+    void searchPublishedEvents_shouldFilterByCategory() {
+        Pageable pageable = PageRequest.of(0, 10);
+        Event event = createTestEvent(EventStatus.PUBLISHED);
+
+        when(eventRepository.searchPublishedEvents(
+                isNull(),
+                eq("Technology"),
+                isNull(),
+                isNull(),
+                isNull(),
+                eq(pageable)
+        )).thenReturn(new PageImpl<>(List.of(event), pageable, 1));
+
+        Page<EventResponse> result = eventService.searchPublishedEvents(
+                null, "Technology", null, null, null, pageable
+        );
+
+        assertEquals(1, result.getTotalElements());
+        assertEquals("Technology", result.getContent().get(0).getCategory());
+    }
+
+    @Test
+    void searchPublishedEvents_shouldFilterByCity() {
+        Pageable pageable = PageRequest.of(0, 10);
+
+        Venue venue = new Venue();
+        venue.setId("venue-101");
+        venue.setCity("Coimbatore");
+
+        Event event = createTestEvent(EventStatus.PUBLISHED);
+
+        when(venueRepository.findByCityIgnoreCaseAndActiveTrue("Coimbatore"))
+                .thenReturn(List.of(venue));
+
+        when(eventRepository.searchPublishedEvents(
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                eq(List.of("venue-101")),
+                eq(pageable)
+        )).thenReturn(new PageImpl<>(List.of(event), pageable, 1));
+
+        Page<EventResponse> result = eventService.searchPublishedEvents(
+                null, null, "Coimbatore", null, null, pageable
+        );
+
+        assertEquals(1, result.getTotalElements());
+
+        verify(venueRepository)
+                .findByCityIgnoreCaseAndActiveTrue("Coimbatore");
+    }
+
+    @Test
+    void searchPublishedEvents_shouldFilterByDateRange() {
+        Pageable pageable = PageRequest.of(0, 10);
+        Event event = createTestEvent(EventStatus.PUBLISHED);
+
+        Instant expectedStart = LocalDate.of(2027, 6, 1)
+                .atStartOfDay(ZoneId.of("Asia/Kolkata"))
+                .toInstant();
+
+        Instant expectedEndExclusive = LocalDate.of(2027, 7, 1)
+                .atStartOfDay(ZoneId.of("Asia/Kolkata"))
+                .toInstant();
+
+        when(eventRepository.searchPublishedEvents(
+                isNull(),
+                isNull(),
+                eq(expectedStart),
+                eq(expectedEndExclusive),
+                isNull(),
+                eq(pageable)
+        )).thenReturn(new PageImpl<>(List.of(event), pageable, 1));
+
+        Page<EventResponse> result = eventService.searchPublishedEvents(
+                null,
+                null,
+                null,
+                LocalDate.of(2027, 6, 1),
+                LocalDate.of(2027, 6, 30),
+                pageable
+        );
+
+        assertEquals(1, result.getTotalElements());
+    }
+
+    @Test
+    void searchPublishedEvents_shouldRejectInvalidDateRange() {
+        Pageable pageable = PageRequest.of(0, 10);
+
+        assertThrows(BadRequestException.class, () ->
+                eventService.searchPublishedEvents(
+                        null,
+                        null,
+                        null,
+                        LocalDate.of(2027, 6, 30),
+                        LocalDate.of(2027, 6, 1),
+                        pageable
+                )
+        );
+
+        verifyNoInteractions(eventRepository);
+        verifyNoInteractions(venueRepository);
+    }
 }

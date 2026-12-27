@@ -13,23 +13,34 @@ import com.showpass.model.enums.EventStatus;
 import com.showpass.model.enums.UserRole;
 import com.showpass.repository.EventRepository;
 import com.showpass.repository.UserRepository;
+import com.showpass.repository.VenueRepository;
 import com.showpass.service.EventService;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
+import java.time.LocalDate;
+import java.time.ZoneId;
 
 @Service
 public class EventServiceImpl implements EventService {
 
     private final EventRepository eventRepository;
     private final UserRepository userRepository;
+    private final VenueRepository venueRepository;
 
     public EventServiceImpl(EventRepository eventRepository,
-                            UserRepository userRepository) {
+                            UserRepository userRepository, VenueRepository venueRepository) {
         this.eventRepository = eventRepository;
         this.userRepository = userRepository;
+        this.venueRepository = venueRepository;
     }
 
     @Override
@@ -211,6 +222,53 @@ public class EventServiceImpl implements EventService {
         event.setStatus(EventStatus.CANCELLED);
 
         return mapToResponse(eventRepository.save(event));
+    }
+
+    @Override
+    public Page<EventResponse> searchPublishedEvents(
+            String keyword,
+            String category,
+            String city,
+            LocalDate startDate,
+            LocalDate endDate,
+            Pageable pageable
+    ) {
+        if (startDate != null && endDate != null
+                && endDate.isBefore(startDate)) {
+            throw new BadRequestException(
+                    "End date must not be before start date"
+            );
+        }
+
+        ZoneId zone = ZoneId.of("Asia/Kolkata");
+
+        Instant start = startDate == null
+                ? null
+                : startDate.atStartOfDay(zone).toInstant();
+
+        // Exclusive upper boundary includes the entire end date.
+        Instant endExclusive = endDate == null
+                ? null
+                : endDate.plusDays(1).atStartOfDay(zone).toInstant();
+
+        List<String> venueIds = null;
+
+        if (city != null && !city.isBlank()) {
+            venueIds = venueRepository
+                    .findByCityIgnoreCaseAndActiveTrue(city.trim())
+                    .stream()
+                    .map(venue -> venue.getId())
+                    .toList();
+        }
+
+        return eventRepository.searchPublishedEvents(
+                keyword,
+                category,
+                start,
+                endExclusive,
+                venueIds,
+                pageable
+        ).map(this::mapToResponse);
     }
 
 

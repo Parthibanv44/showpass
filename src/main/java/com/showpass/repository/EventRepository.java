@@ -7,7 +7,8 @@ import org.springframework.data.mongodb.repository.MongoRepository;
 import java.time.Instant;
 import java.util.List;
 
-public interface EventRepository extends MongoRepository<Event, String> {
+public interface EventRepository
+        extends MongoRepository<Event, String>, EventSearchRepository {
 
     List<Event> findByOrganizerId(String organizerId);
 
