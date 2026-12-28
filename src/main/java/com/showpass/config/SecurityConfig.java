@@ -56,6 +56,17 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/venues/my").hasRole("ORGANIZER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/venues/*").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/venues").hasRole("ORGANIZER")
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/events/*/ticket-types"
+                        ).permitAll()
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/events/*/ticket-types"
+                        ).hasRole("ORGANIZER")
+                        .requestMatchers("/api/v1/reservations/**")
+                        .hasRole("CUSTOMER")
                         .anyRequest().authenticated()
                 )
                 .exceptionHandling(exception -> exception
