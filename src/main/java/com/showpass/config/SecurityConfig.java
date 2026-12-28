@@ -67,6 +67,7 @@ public class SecurityConfig {
                         ).hasRole("ORGANIZER")
                         .requestMatchers("/api/v1/reservations/**")
                         .hasRole("CUSTOMER")
+                        .requestMatchers("/api/v1/orders/**").hasRole("CUSTOMER")
                         .anyRequest().authenticated()
                 )
                 .exceptionHandling(exception -> exception

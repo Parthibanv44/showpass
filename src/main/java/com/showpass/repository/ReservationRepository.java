@@ -49,4 +49,19 @@ public interface ReservationRepository
     );
 
     List<Reservation> findByStatus(ReservationStatus status);
+
+    @Query("{ '_id': ?0, 'userId': ?1, 'status': 'ACTIVE', 'expiresAt': { '$gt': ?2 } }")
+    @Update("{ '$set': { 'status': 'PROCESSING' } }")
+    long claimActiveReservation(
+            String reservationId,
+            String userId,
+            Instant now
+    );
+
+    @Query("{ '_id': ?0, 'userId': ?1, 'status': 'PROCESSING' }")
+    @Update("{ '$set': { 'status': 'ACTIVE' } }")
+    long resetProcessingReservation(
+            String reservationId,
+            String userId
+    );
 }
