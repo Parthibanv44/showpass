@@ -1,6 +1,7 @@
 
 package com.showpass.service.impl;
 
+import com.showpass.model.enums.ReservationStatus;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -19,6 +20,7 @@ class ReservationRedisServiceIntegrationTest {
     @Autowired
     private StringRedisTemplate redisTemplate;
 
+
     @Test
     void shouldReserveTicketsAndRestoreInventoryAfterExpiry() {
 
@@ -31,18 +33,18 @@ class ReservationRedisServiceIntegrationTest {
 
         try {
             // 1. Initialize inventory
-            reservationRedisService.initializeInventory(
-                    ticketTypeId, 5
-            );
+            reservationRedisService.initializeInventory(ticketTypeId, 5);
 
             assertEquals(
                     5L,
                     reservationRedisService.getAvailableInventory(ticketTypeId)
             );
 
-            // 2. Reserve 2 tickets
+            // 2. Reserve two tickets
             boolean reserved = reservationRedisService.reserveTickets(
-                    ticketTypeId, reservationId, 2
+                    ticketTypeId,
+                    reservationId,
+                    2
             );
 
             assertTrue(reserved);
@@ -53,37 +55,43 @@ class ReservationRedisServiceIntegrationTest {
                     reservationRedisService.getAvailableInventory(ticketTypeId)
             );
 
-            // 4. Force the reservation expiry score into the past
-            redisTemplate.opsForZSet().add(
-                    expiryKey,
+            // 4. Simulate the scheduler releasing an expired reservation
+            boolean released = reservationRedisService.releaseReservation(
                     reservationId,
-                    (System.currentTimeMillis() / 1000) - 10
+                    ReservationStatus.EXPIRED
             );
 
-            // 5. Release expired reservations
-            Long released =
-                    reservationRedisService.releaseExpiredReservations(100);
+            assertTrue(released);
 
-            assertEquals(1L, released);
-
-            // 6. Verify inventory restoration
+            // 5. Verify inventory restoration
             assertEquals(
                     5L,
                     reservationRedisService.getAvailableInventory(ticketTypeId)
             );
 
-            // 7. Verify reservation status
+            // 6. Verify Redis reservation status
             Object status = redisTemplate.opsForHash().get(
-                    reservationKey, "status"
+                    reservationKey,
+                    "status"
             );
 
             assertEquals("EXPIRED", status);
 
-            // 8. Verify duplicate expiry does not restore inventory again
-            Long secondRelease =
-                    reservationRedisService.releaseExpiredReservations(100);
+            // 7. Verify expiry sorted-set entry was removed
+            assertFalse(
+                    Boolean.TRUE.equals(
+                            redisTemplate.opsForZSet()
+                                    .score(expiryKey, reservationId) != null
+                    )
+            );
 
-            assertEquals(0L, secondRelease);
+            // 8. Verify duplicate release does not restore inventory again
+            boolean secondRelease = reservationRedisService.releaseReservation(
+                    reservationId,
+                    ReservationStatus.EXPIRED
+            );
+
+            assertTrue(secondRelease);
 
             assertEquals(
                     5L,
@@ -96,4 +104,5 @@ class ReservationRedisServiceIntegrationTest {
             redisTemplate.opsForZSet().remove(expiryKey, reservationId);
         }
     }
+
 }

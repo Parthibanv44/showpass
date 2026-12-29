@@ -7,5 +7,7 @@ public enum ReservationStatus {
     EXPIRY_PENDING,
     CONFIRMED,
     EXPIRED,
-    CANCELLED
+    CANCELLED,
+    PAYMENT_PENDING
+
 }

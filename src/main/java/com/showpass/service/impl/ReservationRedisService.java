@@ -258,9 +258,9 @@ public class ReservationRedisService {
             end
 
             -- Only ACTIVE reservations can release inventory.
-            if status ~= 'ACTIVE' then
-                return 0
-            end
+                if status ~= 'ACTIVE' and status ~= 'PAYMENT_PENDING' then
+                    return 0
+                end
 
             local ticketTypeId =
                 redis.call('HGET', KEYS[1], 'ticketTypeId')
@@ -308,5 +308,47 @@ public class ReservationRedisService {
 
         return result != null && result == 1L;
     }
+
+    public boolean confirmReservation(String reservationId) {
+
+        DefaultRedisScript<Long> confirmScript = new DefaultRedisScript<>();
+
+        confirmScript.setScriptText("""
+        local status = redis.call('HGET', KEYS[1], 'status')
+
+        if status == 'CONFIRMED' then
+            return 1
+        end
+
+        if status ~= 'ACTIVE' then
+            return 0
+        end
+
+        redis.call(
+            'HSET',
+            KEYS[1],
+            'status',
+            'CONFIRMED'
+        )
+
+        redis.call('ZREM', KEYS[2], ARGV[1])
+
+        return 1
+        """);
+
+        confirmScript.setResultType(Long.class);
+
+        Long result = redisTemplate.execute(
+                confirmScript,
+                List.of(
+                        RESERVATION_KEY_PREFIX + reservationId,
+                        EXPIRY_KEY
+                ),
+                reservationId
+        );
+
+        return result != null && result == 1L;
+    }
+
 
 }
