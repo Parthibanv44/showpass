@@ -1,11 +1,13 @@
 package com.showpass.model;
 
 import com.showpass.model.base.BaseDocument;
+import com.showpass.model.enums.PromoRedemptionStatus;
 import org.springframework.data.mongodb.core.index.CompoundIndex;
 import org.springframework.data.mongodb.core.index.Indexed;
 import org.springframework.data.mongodb.core.mapping.Document;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 
 @Document(collection = "promo_code_redemptions")
 @CompoundIndex(
@@ -30,6 +32,10 @@ public class PromoCodeRedemption extends BaseDocument {
     private String orderId;
 
     private BigDecimal discountAmount;
+
+    private PromoRedemptionStatus status = PromoRedemptionStatus.ACTIVE;
+
+    private Instant releasedAt;
 
     public String getPromoCodeId() {
         return promoCodeId;
@@ -69,5 +75,21 @@ public class PromoCodeRedemption extends BaseDocument {
 
     public void setDiscountAmount(BigDecimal discountAmount) {
         this.discountAmount = discountAmount;
+    }
+
+    public PromoRedemptionStatus getStatus() {
+        return status;
+    }
+
+    public void setStatus(PromoRedemptionStatus status) {
+        this.status = status;
+    }
+
+    public Instant getReleasedAt() {
+        return releasedAt;
+    }
+
+    public void setReleasedAt(Instant releasedAt) {
+        this.releasedAt = releasedAt;
     }
 }

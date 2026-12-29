@@ -13,6 +13,7 @@ import com.showpass.repository.*;
 import com.showpass.service.PaymentGatewayService;
 import com.showpass.service.PaymentGatewaySession;
 
+import com.showpass.service.PromoCodeService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -49,6 +50,9 @@ class PaymentServiceImplTest {
 
     @Mock
     private ReservationRedisService reservationRedisService;
+
+    @Mock
+    private PromoCodeService promoCodeService;
 
     @InjectMocks
     private PaymentServiceImpl paymentService;
@@ -241,6 +245,9 @@ class PaymentServiceImplTest {
 
         verify(paymentRepository)
                 .completePaymentSettlement("payment-123");
+
+        verify(promoCodeService, never())
+                .releasePromoCodeRedemption(anyString());
     }
 
 
@@ -301,6 +308,9 @@ class PaymentServiceImplTest {
 
         verify(paymentRepository)
                 .completePaymentFailure("payment-123");
+
+        verify(promoCodeService, times(1))
+                .releasePromoCodeRedemption(order.getId());
     }
 
 
@@ -352,6 +362,9 @@ class PaymentServiceImplTest {
 
         verify(paymentRepository)
                 .completePaymentExpiry("payment-123");
+
+        verify(promoCodeService, times(1))
+                .releasePromoCodeRedemption(order.getId());
     }
 
 
@@ -798,6 +811,9 @@ class PaymentServiceImplTest {
 
         verify(paymentRepository)
                 .completePaymentFailure("payment-123");
+
+        verify(promoCodeService, times(1))
+                .releasePromoCodeRedemption(order.getId());
     }
 
     @Test

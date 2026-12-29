@@ -22,6 +22,7 @@ import com.showpass.service.PaymentGatewayService;
 import com.showpass.service.PaymentGatewaySession;
 import com.showpass.service.PaymentService;
 
+import com.showpass.service.PromoCodeService;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -41,6 +42,7 @@ public class PaymentServiceImpl implements PaymentService {
     private final UserRepository userRepository;
     private final PaymentGatewayService paymentGatewayService;
     private final ReservationRedisService reservationRedisService;
+    private final PromoCodeService promoCodeService;
 
     public PaymentServiceImpl(
             PaymentRepository paymentRepository,
@@ -48,7 +50,7 @@ public class PaymentServiceImpl implements PaymentService {
             ReservationRepository reservationRepository,
             UserRepository userRepository,
             PaymentGatewayService paymentGatewayService,
-            ReservationRedisService reservationRedisService
+            ReservationRedisService reservationRedisService, PromoCodeService promoCodeService
     ) {
         this.paymentRepository = paymentRepository;
         this.orderRepository = orderRepository;
@@ -56,6 +58,7 @@ public class PaymentServiceImpl implements PaymentService {
         this.userRepository = userRepository;
         this.paymentGatewayService = paymentGatewayService;
         this.reservationRedisService = reservationRedisService;
+        this.promoCodeService = promoCodeService;
     }
 
     @Override
@@ -314,6 +317,9 @@ public class PaymentServiceImpl implements PaymentService {
             orderRepository.markOrderExpired(order.getId());
         }
 
+        // Release promo redemption and restore usage counters.
+        promoCodeService.releasePromoCodeRedemption(order.getId());
+
         // Complete payment expiry after cleanup has been queued.
         paymentRepository.completePaymentExpiry(payment.getId());
     }
@@ -497,6 +503,9 @@ public class PaymentServiceImpl implements PaymentService {
         if (order.getStatus() == OrderStatus.PENDING) {
             orderRepository.markOrderCancelled(order.getId());
         }
+
+        // Release promo redemption and restore usage counters.
+        promoCodeService.releasePromoCodeRedemption(order.getId());
 
         // Finalise payment failure after cleanup is queued.
         paymentRepository.completePaymentFailure(payment.getId());

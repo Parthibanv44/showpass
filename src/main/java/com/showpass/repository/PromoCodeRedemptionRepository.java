@@ -5,6 +5,7 @@ import org.springframework.data.mongodb.repository.MongoRepository;
 import org.springframework.data.mongodb.repository.Query;
 import org.springframework.data.mongodb.repository.Update;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -30,4 +31,23 @@ public interface PromoCodeRedemptionRepository
     long incrementUsageIfAvailable(String promoCodeId, int maxTotalUses);
 
     Optional<PromoCodeRedemption> findByOrderId(String orderId);
+
+    @Query("""
+{
+  '_id': ?0,
+  '$or': [
+    { 'status': 'ACTIVE' },
+    { 'status': { '$exists': false } }
+  ]
+}
+""")
+    @Update("""
+{
+  '$set': {
+    'status': 'RELEASED',
+    'releasedAt': ?1
+  }
+}
+""")
+    long claimRelease(String redemptionId, Instant releasedAt);
 }

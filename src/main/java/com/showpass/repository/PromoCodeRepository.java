@@ -41,4 +41,13 @@ public interface PromoCodeRepository
             int maxTotalUses,
             Instant now
     );
+
+    @Query("""
+{
+  '_id': ?0,
+  'usedCount': { '$gt': 0 }
+}
+""")
+    @Update("{ '$inc': { 'usedCount': -1 } }")
+    long decrementUsageIfPositive(String promoCodeId);
 }

@@ -409,6 +409,55 @@ public class PromoCodeServiceImpl implements PromoCodeService {
         return toRedemptionResponse(saved, promoCode.getCode());
     }
 
+    @Override
+    @Transactional
+    public boolean releasePromoCodeRedemption(String orderId) {
+
+        PromoCodeRedemption redemption =
+                promoCodeRedemptionRepository.findByOrderId(orderId)
+                        .orElse(null);
+
+        // Orders without promo codes have nothing to release.
+        if (redemption == null) {
+            return false;
+        }
+
+        // Atomically claim ACTIVE -> RELEASED.
+        // Repeated callbacks will not decrement counters again.
+        long claimed = promoCodeRedemptionRepository.claimRelease(
+                redemption.getId(),
+                Instant.now()
+        );
+
+        if (claimed == 0) {
+            return false;
+        }
+
+        long totalUpdated = promoCodeRepository
+                .decrementUsageIfPositive(redemption.getPromoCodeId());
+
+        if (totalUpdated != 1) {
+            throw new IllegalStateException(
+                    "Promo total usage could not be restored"
+            );
+        }
+
+        long userUpdated = promoCodeUserUsageRepository
+                .decrementUsageIfPositive(
+                        redemption.getPromoCodeId(),
+                        redemption.getUserId()
+                );
+
+        if (userUpdated != 1) {
+            throw new IllegalStateException(
+                    "Customer promo usage could not be restored"
+            );
+        }
+
+        return true;
+    }
+
+
     private PromoCodeRedemptionResponse toRedemptionResponse(
             PromoCodeRedemption redemption,
             String code

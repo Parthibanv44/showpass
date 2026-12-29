@@ -34,4 +34,6 @@ public interface PromoCodeService {
             BigDecimal orderAmount,
             String userEmail
     );
+
+    boolean releasePromoCodeRedemption(String orderId);
 }
