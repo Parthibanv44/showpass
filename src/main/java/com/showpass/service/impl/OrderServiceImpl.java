@@ -33,17 +33,19 @@ public class OrderServiceImpl implements OrderService {
     private final ReservationRepository reservationRepository;
     private final TicketTypeRepository ticketTypeRepository;
     private final UserRepository userRepository;
+    private final OrderCreationTransactionService orderCreationTransactionService;
 
     public OrderServiceImpl(
             OrderRepository orderRepository,
             ReservationRepository reservationRepository,
             TicketTypeRepository ticketTypeRepository,
-            UserRepository userRepository
+            UserRepository userRepository, OrderCreationTransactionService orderCreationTransactionService
     ) {
         this.orderRepository = orderRepository;
         this.reservationRepository = reservationRepository;
         this.ticketTypeRepository = ticketTypeRepository;
         this.userRepository = userRepository;
+        this.orderCreationTransactionService = orderCreationTransactionService;
     }
 
 
@@ -70,8 +72,6 @@ public class OrderServiceImpl implements OrderService {
             );
         }
 
-        // Atomically claim ACTIVE -> PROCESSING.
-        // MongoDB also verifies that the reservation has not expired.
         long claimed = reservationRepository.claimActiveReservation(
                 reservation.getId(),
                 user.getId(),
@@ -83,8 +83,6 @@ public class OrderServiceImpl implements OrderService {
                     "Reservation is expired, inactive or already being processed"
             );
         }
-
-        Order savedOrder;
 
         try {
             if (orderRepository.existsByReservationId(reservation.getId())) {
@@ -105,9 +103,9 @@ public class OrderServiceImpl implements OrderService {
 
             BigDecimal unitPrice = ticketType.getPrice();
 
-            BigDecimal totalAmount = unitPrice.multiply(
+            BigDecimal subtotal = unitPrice.multiply(
                     BigDecimal.valueOf(reservation.getQuantity())
-            );
+            ).setScale(2, java.math.RoundingMode.HALF_UP);
 
             Order order = new Order();
             order.setReservationId(reservation.getId());
@@ -116,16 +114,21 @@ public class OrderServiceImpl implements OrderService {
             order.setTicketTypeId(reservation.getTicketTypeId());
             order.setQuantity(reservation.getQuantity());
             order.setUnitPrice(unitPrice);
-            order.setTotalAmount(totalAmount);
+            order.setSubtotalAmount(subtotal);
+            order.setDiscountAmount(BigDecimal.ZERO);
+            order.setTotalAmount(subtotal);
             order.setCurrency("INR");
-            order.setStatus(OrderStatus.PENDING);
-            order.setCreatedAt(Instant.now());
 
-            savedOrder = orderRepository.save(order);
+            Order savedOrder = orderCreationTransactionService.createOrder(
+                    order,
+                    request.getPromoCode(),
+                    userEmail
+            );
+
+            return toResponse(savedOrder);
 
         } catch (RuntimeException exception) {
 
-            // Roll back the reservation claim if order creation fails.
             try {
                 reservationRepository.resetProcessingReservation(
                         reservation.getId(),
@@ -137,9 +140,8 @@ public class OrderServiceImpl implements OrderService {
 
             throw exception;
         }
-
-        return toResponse(savedOrder);
     }
+
 
 
     @Override
@@ -193,6 +195,10 @@ public class OrderServiceImpl implements OrderService {
                 order.getTicketTypeId(),
                 order.getQuantity(),
                 order.getUnitPrice(),
+                order.getSubtotalAmount(),
+                order.getDiscountAmount(),
+                order.getPromoCodeId(),
+                order.getPromoCode(),
                 order.getTotalAmount(),
                 order.getCurrency(),
                 order.getStatus(),

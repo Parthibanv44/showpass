@@ -10,6 +10,16 @@ public class OrderRequest {
     @Size(max = 100)
     private String reservationId;
 
+    private String promoCode;
+
+    public String getPromoCode() {
+        return promoCode;
+    }
+
+    public void setPromoCode(String promoCode) {
+        this.promoCode = promoCode;
+    }
+
     public String getReservationId() {
         return reservationId;
     }

@@ -7,7 +7,7 @@ spring:
 
   data:
     mongodb:
-      uri: mongodb://localhost:27017/showpass
+      uri: mongodb://localhost:27017/showpass?replicaSet=rs0
       auto-index-creation: true
 
     redis:

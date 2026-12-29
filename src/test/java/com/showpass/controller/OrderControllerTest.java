@@ -46,13 +46,17 @@ class OrderControllerTest {
 
     private OrderResponse createSampleOrderResponse() {
         return new OrderResponse(
-                "order-101",
-                "reservation-101",
-                "user-101",
-                "event-101",
-                "ticket-101",
+                "order-123",
+                "reservation-123",
+                "user-123",
+                "event-123",
+                "ticket-type-123",
                 2,
                 new BigDecimal("999.00"),
+                new BigDecimal("1998.00"),
+                BigDecimal.ZERO,
+                null,
+                null,
                 new BigDecimal("1998.00"),
                 "INR",
                 OrderStatus.PENDING,
@@ -80,8 +84,8 @@ class OrderControllerTest {
                                 }
                                 """))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.id").value("order-101"))
-                .andExpect(jsonPath("$.reservationId").value("reservation-101"))
+                .andExpect(jsonPath("$.id").value("order-123"))
+                .andExpect(jsonPath("$.reservationId").value("reservation-123"))
                 .andExpect(jsonPath("$.quantity").value(2))
                 .andExpect(jsonPath("$.totalAmount").value(1998.00))
                 .andExpect(jsonPath("$.status").value("PENDING"));
@@ -105,7 +109,7 @@ class OrderControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray())
                 .andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].id").value("order-101"))
+                .andExpect(jsonPath("$[0].id").value("order-123"))
                 .andExpect(jsonPath("$[0].status").value("PENDING"));
 
         verify(orderService).getMyOrders("customer@example.com");
@@ -124,8 +128,8 @@ class OrderControllerTest {
 
         mockMvc.perform(get("/api/v1/orders/order-101"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.id").value("order-101"))
-                .andExpect(jsonPath("$.reservationId").value("reservation-101"))
+                .andExpect(jsonPath("$.id").value("order-123"))
+                .andExpect(jsonPath("$.reservationId").value("reservation-123"))
                 .andExpect(jsonPath("$.totalAmount").value(1998.00));
 
         verify(orderService).getOrderById(

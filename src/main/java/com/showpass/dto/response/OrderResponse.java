@@ -15,6 +15,10 @@ public class OrderResponse {
     private final String ticketTypeId;
     private final int quantity;
     private final BigDecimal unitPrice;
+    private final BigDecimal subtotalAmount;
+    private final BigDecimal discountAmount;
+    private final String promoCodeId;
+    private final String promoCode;
     private final BigDecimal totalAmount;
     private final String currency;
     private final OrderStatus status;
@@ -29,6 +33,10 @@ public class OrderResponse {
             String ticketTypeId,
             int quantity,
             BigDecimal unitPrice,
+            BigDecimal subtotalAmount,
+            BigDecimal discountAmount,
+            String promoCodeId,
+            String promoCode,
             BigDecimal totalAmount,
             String currency,
             OrderStatus status,
@@ -42,6 +50,10 @@ public class OrderResponse {
         this.ticketTypeId = ticketTypeId;
         this.quantity = quantity;
         this.unitPrice = unitPrice;
+        this.subtotalAmount = subtotalAmount;
+        this.discountAmount = discountAmount;
+        this.promoCodeId = promoCodeId;
+        this.promoCode = promoCode;
         this.totalAmount = totalAmount;
         this.currency = currency;
         this.status = status;
@@ -75,6 +87,22 @@ public class OrderResponse {
 
     public BigDecimal getUnitPrice() {
         return unitPrice;
+    }
+
+    public BigDecimal getSubtotalAmount() {
+        return subtotalAmount;
+    }
+
+    public BigDecimal getDiscountAmount() {
+        return discountAmount;
+    }
+
+    public String getPromoCodeId() {
+        return promoCodeId;
+    }
+
+    public String getPromoCode() {
+        return promoCode;
     }
 
     public BigDecimal getTotalAmount() {

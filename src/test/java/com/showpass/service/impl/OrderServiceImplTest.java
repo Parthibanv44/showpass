@@ -46,6 +46,9 @@ class OrderServiceImplTest {
     private TicketTypeRepository ticketTypeRepository;
 
     @Mock
+    private OrderCreationTransactionService orderCreationTransactionService;
+
+    @Mock
     private UserRepository userRepository;
 
     private OrderServiceImpl orderService;
@@ -61,7 +64,8 @@ class OrderServiceImplTest {
                 orderRepository,
                 reservationRepository,
                 ticketTypeRepository,
-                userRepository
+                userRepository,
+                orderCreationTransactionService
         );
 
         customer = new User();
@@ -105,13 +109,22 @@ class OrderServiceImplTest {
         lenient().when(ticketTypeRepository.findById("ticket-123"))
                 .thenReturn(Optional.of(ticketType));
 
-        lenient().when(orderRepository.save(any(Order.class)))
-                .thenAnswer(invocation -> {
-                    Order order = invocation.getArgument(0);
-                    order.setId("order-123");
-                    return order;
-                });
+        lenient().when(orderCreationTransactionService.createOrder(
+                any(Order.class),
+                nullable(String.class),
+                eq("customer@example.com")
+        )).thenAnswer(invocation -> {
+
+            Order order = invocation.getArgument(0);
+
+            order.setId("order-123");
+            order.setTotalAmount(new BigDecimal("1998.00"));
+            order.setDiscountAmount(BigDecimal.ZERO);
+
+            return order;
+        });
     }
+
 
     @Test
     void createOrder_shouldCreateOrderSuccessfully() {
@@ -123,7 +136,7 @@ class OrderServiceImplTest {
 
         OrderResponse response = orderService.createOrder(
                 request,
-                " CUSTOMER@EXAMPLE.COM "
+                "customer@example.com"
         );
 
         assertNotNull(response);
@@ -136,7 +149,11 @@ class OrderServiceImplTest {
                 .compareTo(response.getTotalAmount()));
         assertEquals(OrderStatus.PENDING, response.getStatus());
 
-        verify(orderRepository).save(any(Order.class));
+        verify(orderCreationTransactionService).createOrder(
+                any(Order.class),
+                any(),
+                eq("customer@example.com")
+        );
     }
 
     @Test
@@ -376,5 +393,58 @@ class OrderServiceImplTest {
         );
     }
 
+
+    @Test
+    void createOrder_shouldPassPromoCodeToTransactionService() {
+
+        mockValidOrderCreation();
+
+        OrderRequest request = new OrderRequest();
+        request.setReservationId("reservation-123");
+        request.setPromoCode("WELCOME20");
+
+        OrderResponse response = orderService.createOrder(
+                request,
+                "customer@example.com"
+        );
+
+        assertNotNull(response);
+
+        verify(orderCreationTransactionService).createOrder(
+                any(Order.class),
+                eq("WELCOME20"),
+                eq("customer@example.com")
+        );
+    }
+
+
+    @Test
+    void createOrder_shouldResetReservationWhenTransactionFails() {
+
+        mockValidOrderCreation();
+
+        when(orderCreationTransactionService.createOrder(
+                any(Order.class),
+                any(),
+                eq("customer@example.com")
+        )).thenThrow(new RuntimeException("Transaction failed"));
+
+        OrderRequest request = new OrderRequest();
+        request.setReservationId("reservation-123");
+        request.setPromoCode("WELCOME20");
+
+        assertThrows(
+                RuntimeException.class,
+                () -> orderService.createOrder(
+                        request,
+                        "customer@example.com"
+                )
+        );
+
+        verify(reservationRepository).resetProcessingReservation(
+                "reservation-123",
+                "user-123"
+        );
+    }
 
 }

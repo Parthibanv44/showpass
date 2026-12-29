@@ -42,6 +42,18 @@ public class Order extends BaseDocument {
     @DecimalMin("0.01")
     private BigDecimal totalAmount;
 
+    @NotNull
+    @DecimalMin("0.00")
+    private BigDecimal subtotalAmount;
+
+    @NotNull
+    @DecimalMin("0.00")
+    private BigDecimal discountAmount = BigDecimal.ZERO;
+
+    private String promoCodeId;
+
+    private String promoCode;
+
     @NotBlank
     private String currency = "INR";
 
@@ -128,5 +140,37 @@ public class Order extends BaseDocument {
 
     public void setPaymentId(String paymentId) {
         this.paymentId = paymentId;
+    }
+
+    public BigDecimal getSubtotalAmount() {
+        return subtotalAmount;
+    }
+
+    public void setSubtotalAmount(BigDecimal subtotalAmount) {
+        this.subtotalAmount = subtotalAmount;
+    }
+
+    public BigDecimal getDiscountAmount() {
+        return discountAmount;
+    }
+
+    public void setDiscountAmount(BigDecimal discountAmount) {
+        this.discountAmount = discountAmount;
+    }
+
+    public String getPromoCodeId() {
+        return promoCodeId;
+    }
+
+    public void setPromoCodeId(String promoCodeId) {
+        this.promoCodeId = promoCodeId;
+    }
+
+    public String getPromoCode() {
+        return promoCode;
+    }
+
+    public void setPromoCode(String promoCode) {
+        this.promoCode = promoCode;
     }
 }
