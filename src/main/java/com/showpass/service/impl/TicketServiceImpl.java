@@ -110,7 +110,8 @@ public class TicketServiceImpl implements TicketService {
             ticket.setCreatedAt(Instant.now());
 
             try {
-                ticketRepository.save(ticket);
+                Ticket savedTicket = ticketRepository.save(ticket);
+                existingTickets.add(savedTicket);
             } catch (DuplicateKeyException exception) {
 
                 boolean sequenceExists =

@@ -26,6 +26,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -92,7 +93,7 @@ class TicketServiceImplTest {
         Ticket secondTicket = createTicket(2);
         when(ticketRepository.findByOrderId("order-101"))
                 .thenReturn(
-                        List.of(),
+                        new ArrayList<>(),
                         List.of(firstTicket, secondTicket)
                 );
 
@@ -517,6 +518,88 @@ class TicketServiceImplTest {
                 eq("event-101"),
                 any(Instant.class)
         );
+    }
+
+    @Test
+    void issueTickets_shouldCreateOnlyMissingTicketsOnRetry() {
+        // Arrange
+        confirmedOrder.setQuantity(3);
+        Order order = confirmedOrder;
+
+        Ticket existingTicket1 = createTicket(1);
+        Ticket existingTicket2 = createTicket(2);
+
+        when(orderRepository.findById(order.getId()))
+                .thenReturn(Optional.of(order));
+
+        when(ticketRepository.findByOrderId(order.getId()))
+                .thenReturn(
+                        new ArrayList<>(List.of(existingTicket1, existingTicket2)),
+                        List.of(existingTicket1, existingTicket2, createTicket(3))
+                );
+
+        when(ticketRepository.save(any(Ticket.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // Act
+        List<TicketResponse> result =
+                ticketService.issueTickets(order.getId());
+
+        // Assert
+        assertEquals(3, result.size());
+
+        verify(ticketRepository, times(1))
+                .save(any(Ticket.class));
+
+        verify(ticketRepository)
+                .save(argThat(ticket ->
+                        ticket.getTicketSequence() == 3
+                ));
+    }
+
+    @Test
+    void issueTickets_shouldHandleDuplicateKeyDuringConcurrentIssuance() {
+
+        // Arrange
+        when(orderRepository.findById("order-101"))
+                .thenReturn(Optional.of(confirmedOrder));
+
+        Ticket existingTicket1 = createTicket(1);
+        Ticket secondTicket = createTicket(2);
+
+        // Initial lookup: no tickets exist yet.
+        // Final lookup: both tickets exist.
+        when(ticketRepository.findByOrderId("order-101"))
+                .thenReturn(
+                        new ArrayList<>(),
+                        List.of(existingTicket1, secondTicket)
+                );
+
+        // Another request creates ticket 1 first.
+        doThrow(new org.springframework.dao.DuplicateKeyException(
+                "Duplicate ticket sequence"
+        ))
+                .doAnswer(invocation -> invocation.getArgument(0))
+                .when(ticketRepository)
+                .save(any(Ticket.class));
+
+        // Confirm that ticket 1 now exists.
+        when(ticketRepository.findByOrderIdAndTicketSequence(
+                "order-101", 1
+        )).thenReturn(Optional.of(existingTicket1));
+
+        // Act
+        List<TicketResponse> result =
+                ticketService.issueTickets("order-101");
+
+        // Assert
+        assertEquals(2, result.size());
+
+        verify(ticketRepository, times(2))
+                .save(any(Ticket.class));
+
+        verify(ticketRepository)
+                .findByOrderIdAndTicketSequence("order-101", 1);
     }
 
     private Ticket createTicket(int sequence) {

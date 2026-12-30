@@ -975,4 +975,216 @@ class PaymentServiceImplTest {
         verify(paymentRepository, never())
                 .completePaymentSettlement("payment-123");
     }
+
+    @Test
+    void processMockPayment_shouldKeepSettlementPendingWhenRedisConfirmationFails() {
+
+        mockUser();
+
+        MockPaymentRequest request = new MockPaymentRequest();
+        request.setSuccess(true);
+
+        when(paymentRepository.findByPaymentReference("SP_PAY_TEST123"))
+                .thenReturn(Optional.of(payment));
+
+        when(paymentRepository.claimPaymentSettlement(
+                eq("payment-123"),
+                any(Instant.class),
+                eq("MOCK_TXN_123")
+        )).thenReturn(1L);
+
+        when(orderRepository.findById("order-123"))
+                .thenReturn(Optional.of(order));
+
+        when(reservationRepository.findById("reservation-123"))
+                .thenReturn(Optional.of(reservation));
+
+        when(reservationRedisService.confirmReservation("reservation-123"))
+                .thenReturn(false);
+
+        assertThrows(
+                BadRequestException.class,
+                () -> paymentService.processMockPayment(
+                        "SP_PAY_TEST123",
+                        request,
+                        "customer@example.com"
+                )
+        );
+
+        verify(reservationRedisService)
+                .confirmReservation("reservation-123");
+
+        // Order must not be confirmed.
+        verify(orderRepository, never())
+                .markOrderConfirmed(anyString(), anyString());
+
+        // Tickets must not be issued.
+        verify(ticketService, never())
+                .issueTickets(anyString());
+
+        // Payment settlement must remain pending for recovery.
+        verify(paymentRepository, never())
+                .completePaymentSettlement("payment-123");
+    }
+
+    @Test
+    void processMockPayment_shouldKeepSettlementPendingWhenMongoConfirmationFails() {
+
+        mockUser();
+
+        MockPaymentRequest request = new MockPaymentRequest();
+        request.setSuccess(true);
+
+        when(paymentRepository.findByPaymentReference("SP_PAY_TEST123"))
+                .thenReturn(Optional.of(payment));
+
+        when(paymentRepository.claimPaymentSettlement(
+                eq("payment-123"),
+                any(Instant.class),
+                eq("MOCK_TXN_123")
+        )).thenReturn(1L);
+
+        when(orderRepository.findById("order-123"))
+                .thenReturn(Optional.of(order));
+
+        when(reservationRepository.findById("reservation-123"))
+                .thenReturn(Optional.of(reservation));
+
+        when(reservationRedisService.confirmReservation("reservation-123"))
+                .thenReturn(true);
+
+        when(reservationRepository.markPaymentReservationConfirmed("reservation-123"))
+                .thenReturn(0L);
+
+        assertThrows(
+                BadRequestException.class,
+                () -> paymentService.processMockPayment(
+                        "SP_PAY_TEST123",
+                        request,
+                        "customer@example.com"
+                )
+        );
+
+        verify(reservationRedisService).confirmReservation("reservation-123");
+
+        verify(reservationRepository)
+                .markPaymentReservationConfirmed("reservation-123");
+
+        verify(orderRepository, never())
+                .markOrderConfirmed(anyString(), anyString());
+
+        verify(ticketService, never()).issueTickets(anyString());
+
+        verify(paymentRepository, never())
+                .completePaymentSettlement("payment-123");
+    }
+
+    @Test
+    void recoverPendingSettlement_shouldRetryOrderConfirmationAfterFailure() {
+
+        payment.setStatus(PaymentStatus.SETTLEMENT_PENDING);
+
+        when(paymentRepository.findById("payment-123"))
+                .thenReturn(Optional.of(payment));
+
+        when(orderRepository.findById("order-123"))
+                .thenReturn(Optional.of(order));
+
+        when(reservationRepository.findById("reservation-123"))
+                .thenReturn(Optional.of(reservation));
+
+        when(reservationRedisService.confirmReservation("reservation-123"))
+                .thenReturn(true);
+
+        when(reservationRepository.markPaymentReservationConfirmed(
+                "reservation-123"
+        )).thenAnswer(invocation -> {
+            reservation.setStatus(ReservationStatus.CONFIRMED);
+            return 1L;
+        });
+
+        when(orderRepository.markOrderConfirmed(
+                "order-123",
+                "payment-123"
+        )).thenReturn(0L, 1L);
+
+        when(paymentRepository.completePaymentSettlement("payment-123"))
+                .thenReturn(1L);
+
+        // First recovery attempt: order confirmation fails.
+        assertThrows(
+                BadRequestException.class,
+                () -> paymentService.recoverPendingSettlement("payment-123")
+        );
+
+        verify(ticketService, never()).issueTickets(anyString());
+
+        // Second recovery attempt: order confirmation succeeds.
+        paymentService.recoverPendingSettlement("payment-123");
+
+        verify(orderRepository, times(2))
+                .markOrderConfirmed("order-123", "payment-123");
+
+        // Redis confirmation should not be repeated after MongoDB confirms reservation.
+        verify(reservationRedisService, times(1))
+                .confirmReservation("reservation-123");
+
+        verify(ticketService, times(1))
+                .issueTickets("order-123");
+
+        verify(paymentRepository, times(1))
+                .completePaymentSettlement("payment-123");
+    }
+
+    @Test
+    void processMockPayment_shouldRejectDuplicateCallbackWhileSettlementIsPending() {
+
+        mockUser();
+
+        MockPaymentRequest request = new MockPaymentRequest();
+        request.setSuccess(true);
+
+        Payment pendingPayment = new Payment();
+        pendingPayment.setId("payment-123");
+        pendingPayment.setOrderId("order-123");
+        pendingPayment.setUserId("user-123");
+        pendingPayment.setPaymentReference("SP_PAY_TEST123");
+        pendingPayment.setStatus(PaymentStatus.SETTLEMENT_PENDING);
+
+        when(paymentRepository.findByPaymentReference("SP_PAY_TEST123"))
+                .thenReturn(Optional.of(payment));
+
+        // Another callback has already claimed settlement.
+        when(paymentRepository.claimPaymentSettlement(
+                eq("payment-123"),
+                any(Instant.class),
+                eq("MOCK_TXN_123")
+        )).thenReturn(0L);
+
+
+        assertThrows(
+                BadRequestException.class,
+                () -> paymentService.processMockPayment(
+                        "SP_PAY_TEST123",
+                        request,
+                        "customer@example.com"
+                )
+        );
+
+        verify(paymentRepository).claimPaymentSettlement(
+                eq("payment-123"),
+                any(Instant.class),
+                eq("MOCK_TXN_123")
+        );
+
+        verifyNoInteractions(reservationRedisService);
+
+        verify(orderRepository, never())
+                .markOrderConfirmed(anyString(), anyString());
+
+        verify(ticketService, never()).issueTickets(anyString());
+
+        verify(paymentRepository, never())
+                .completePaymentSettlement("payment-123");
+    }
 }
