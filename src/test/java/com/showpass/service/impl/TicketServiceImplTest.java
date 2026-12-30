@@ -1,17 +1,22 @@
 package com.showpass.service.impl;
 
 import com.showpass.dto.response.TicketResponse;
+import com.showpass.exception.BadRequestException;
 import com.showpass.exception.ForbiddenException;
 import com.showpass.exception.ResourceNotFoundException;
+import com.showpass.model.Event;
 import com.showpass.model.Order;
 import com.showpass.model.Ticket;
 import com.showpass.model.User;
 import com.showpass.model.enums.OrderStatus;
 import com.showpass.model.enums.TicketStatus;
+import com.showpass.model.enums.UserRole;
+import com.showpass.repository.EventRepository;
 import com.showpass.repository.OrderRepository;
 import com.showpass.repository.TicketRepository;
 import com.showpass.repository.UserRepository;
 
+import com.showpass.service.QrCodeService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -20,6 +25,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -42,6 +48,12 @@ class TicketServiceImplTest {
 
     @InjectMocks
     private TicketServiceImpl ticketService;
+
+    @Mock
+    private QrCodeService qrCodeService;
+
+    @Mock
+    private EventRepository eventRepository;
 
     private Order confirmedOrder;
     private User customer;
@@ -215,6 +227,296 @@ class TicketServiceImplTest {
         assertEquals("ticket-1", result.id());
         assertEquals("user-101", result.userId());
         assertEquals(TicketStatus.ISSUED, result.status());
+    }
+
+    @Test
+    void checkInTicket_shouldSuccessfullyCheckInTicket() {
+
+        // Arrange: Create organizer
+        User organizer = new User();
+        organizer.setId("organizer-101");
+        organizer.setEmail("organizer@example.com");
+        organizer.setRole(UserRole.ORGANIZER);
+
+        // Arrange: Create event owned by organizer
+        Event event = new Event();
+        event.setId("event-101");
+        event.setOrganizerId("organizer-101");
+
+        // Arrange: Create ticket
+        Ticket ticket = createTicket(1);
+
+        Ticket checkedInTicket = createTicket(1);
+        checkedInTicket.setStatus(TicketStatus.CHECKED_IN);
+        checkedInTicket.setCheckedInAt(Instant.now());
+
+        when(ticketRepository.findByQrToken("QR-TEST1"))
+                .thenReturn(Optional.of(ticket));
+
+        when(userRepository.findByEmail("organizer@example.com"))
+                .thenReturn(Optional.of(organizer));
+
+        when(eventRepository.findById("event-101"))
+                .thenReturn(Optional.of(event));
+
+        when(ticketRepository.checkInTicket(
+                eq("ticket-1"),
+                eq("event-101"),
+                any(Instant.class)
+        )).thenReturn(1L);
+
+        when(ticketRepository.findById("ticket-1"))
+                .thenReturn(Optional.of(checkedInTicket));
+
+        // Act
+        TicketResponse result = ticketService.checkInTicket(
+                "QR-TEST1",
+                "organizer@example.com"
+        );
+
+        // Assert
+        assertNotNull(result);
+        assertEquals("ticket-1", result.id());
+        assertEquals(TicketStatus.CHECKED_IN, result.status());
+        assertNotNull(result.checkedInAt());
+
+        verify(ticketRepository).checkInTicket(
+                eq("ticket-1"),
+                eq("event-101"),
+                any(Instant.class)
+        );
+    }
+
+    @Test
+    void checkInTicket_shouldRejectInvalidQrToken() {
+
+        when(ticketRepository.findByQrToken("INVALID-QR"))
+                .thenReturn(Optional.empty());
+
+        assertThrows(
+                ResourceNotFoundException.class,
+                () -> ticketService.checkInTicket(
+                        "INVALID-QR",
+                        "organizer@example.com"
+                )
+        );
+
+        verify(userRepository, never()).findByEmail(anyString());
+
+        verify(ticketRepository, never()).checkInTicket(
+                anyString(),
+                anyString(),
+                any(Instant.class)
+        );
+    }
+
+    @Test
+    void checkInTicket_shouldRejectOrganizerWhoDoesNotOwnEvent() {
+
+        User anotherOrganizer = new User();
+        anotherOrganizer.setId("organizer-202");
+        anotherOrganizer.setEmail("another@example.com");
+        anotherOrganizer.setRole(UserRole.ORGANIZER);
+
+        Event event = new Event();
+        event.setId("event-101");
+        event.setOrganizerId("organizer-101");
+
+        Ticket ticket = createTicket(1);
+
+        when(ticketRepository.findByQrToken("QR-TEST1"))
+                .thenReturn(Optional.of(ticket));
+
+        when(userRepository.findByEmail("another@example.com"))
+                .thenReturn(Optional.of(anotherOrganizer));
+
+        when(eventRepository.findById("event-101"))
+                .thenReturn(Optional.of(event));
+
+        assertThrows(
+                ForbiddenException.class,
+                () -> ticketService.checkInTicket(
+                        "QR-TEST1",
+                        "another@example.com"
+                )
+        );
+
+        verify(ticketRepository, never()).checkInTicket(
+                anyString(),
+                anyString(),
+                any(Instant.class)
+        );
+    }
+
+    @Test
+    void checkInTicket_shouldRejectCustomer() {
+
+        User customerUser = new User();
+        customerUser.setId("user-101");
+        customerUser.setEmail("customer@example.com");
+        customerUser.setRole(UserRole.CUSTOMER);
+
+        Ticket ticket = createTicket(1);
+
+        when(ticketRepository.findByQrToken("QR-TEST1"))
+                .thenReturn(Optional.of(ticket));
+
+        when(userRepository.findByEmail("customer@example.com"))
+                .thenReturn(Optional.of(customerUser));
+
+        assertThrows(
+                ForbiddenException.class,
+                () -> ticketService.checkInTicket(
+                        "QR-TEST1",
+                        "customer@example.com"
+                )
+        );
+
+        verify(eventRepository, never()).findById(anyString());
+
+        verify(ticketRepository, never()).checkInTicket(
+                anyString(),
+                anyString(),
+                any(Instant.class)
+        );
+    }
+
+    @Test
+    void checkInTicket_shouldRejectAlreadyCheckedInTicket() {
+
+        User organizer = new User();
+        organizer.setId("organizer-101");
+        organizer.setEmail("organizer@example.com");
+        organizer.setRole(UserRole.ORGANIZER);
+
+        Event event = new Event();
+        event.setId("event-101");
+        event.setOrganizerId("organizer-101");
+
+        Ticket ticket = createTicket(1);
+        ticket.setStatus(TicketStatus.CHECKED_IN);
+        ticket.setCheckedInAt(Instant.now());
+
+        when(ticketRepository.findByQrToken("QR-TEST1"))
+                .thenReturn(Optional.of(ticket));
+
+        when(userRepository.findByEmail("organizer@example.com"))
+                .thenReturn(Optional.of(organizer));
+
+        when(eventRepository.findById("event-101"))
+                .thenReturn(Optional.of(event));
+
+        assertThrows(
+                BadRequestException.class,
+                () -> ticketService.checkInTicket(
+                        "QR-TEST1",
+                        "organizer@example.com"
+                )
+        );
+
+        verify(ticketRepository, never()).checkInTicket(
+                anyString(),
+                anyString(),
+                any(Instant.class)
+        );
+    }
+
+    @Test
+    void checkInTicket_shouldRejectConcurrentDuplicateScan() {
+
+        User organizer = new User();
+        organizer.setId("organizer-101");
+        organizer.setEmail("organizer@example.com");
+        organizer.setRole(UserRole.ORGANIZER);
+
+        Event event = new Event();
+        event.setId("event-101");
+        event.setOrganizerId("organizer-101");
+
+        Ticket ticket = createTicket(1);
+
+        when(ticketRepository.findByQrToken("QR-TEST1"))
+                .thenReturn(Optional.of(ticket));
+
+        when(userRepository.findByEmail("organizer@example.com"))
+                .thenReturn(Optional.of(organizer));
+
+        when(eventRepository.findById("event-101"))
+                .thenReturn(Optional.of(event));
+
+        // Another scan has already updated the ticket.
+        when(ticketRepository.checkInTicket(
+                eq("ticket-1"),
+                eq("event-101"),
+                any(Instant.class)
+        )).thenReturn(0L);
+
+        assertThrows(
+                BadRequestException.class,
+                () -> ticketService.checkInTicket(
+                        "QR-TEST1",
+                        "organizer@example.com"
+                )
+        );
+
+        verify(ticketRepository).checkInTicket(
+                eq("ticket-1"),
+                eq("event-101"),
+                any(Instant.class)
+        );
+
+        verify(ticketRepository, never()).findById("ticket-1");
+    }
+
+    @Test
+    void checkInTicket_shouldAllowAdminForAnyEvent() {
+
+        User admin = new User();
+        admin.setId("admin-101");
+        admin.setEmail("admin@example.com");
+        admin.setRole(UserRole.ADMIN);
+
+        Event event = new Event();
+        event.setId("event-101");
+        event.setOrganizerId("organizer-202");
+
+        Ticket ticket = createTicket(1);
+
+        Ticket checkedInTicket = createTicket(1);
+        checkedInTicket.setStatus(TicketStatus.CHECKED_IN);
+        checkedInTicket.setCheckedInAt(Instant.now());
+
+        when(ticketRepository.findByQrToken("QR-TEST1"))
+                .thenReturn(Optional.of(ticket));
+
+        when(userRepository.findByEmail("admin@example.com"))
+                .thenReturn(Optional.of(admin));
+
+        when(eventRepository.findById("event-101"))
+                .thenReturn(Optional.of(event));
+
+        when(ticketRepository.checkInTicket(
+                eq("ticket-1"),
+                eq("event-101"),
+                any(Instant.class)
+        )).thenReturn(1L);
+
+        when(ticketRepository.findById("ticket-1"))
+                .thenReturn(Optional.of(checkedInTicket));
+
+        TicketResponse result = ticketService.checkInTicket(
+                "QR-TEST1",
+                "admin@example.com"
+        );
+
+        assertNotNull(result);
+        assertEquals(TicketStatus.CHECKED_IN, result.status());
+
+        verify(ticketRepository).checkInTicket(
+                eq("ticket-1"),
+                eq("event-101"),
+                any(Instant.class)
+        );
     }
 
     private Ticket createTicket(int sequence) {

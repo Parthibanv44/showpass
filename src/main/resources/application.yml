@@ -23,3 +23,9 @@ showpass:
   jwt:
     secret: ${JWT_SECRET}
     expiration: 900000
+
+logging:
+  level:
+    com.showpass: INFO
+    org.springframework.security: INFO
+    org.springframework.web: INFO

@@ -1,16 +1,21 @@
 package com.showpass.service.impl;
 
 import com.showpass.dto.response.TicketResponse;
+import com.showpass.exception.BadRequestException;
 import com.showpass.exception.ForbiddenException;
 import com.showpass.exception.ResourceNotFoundException;
+import com.showpass.model.Event;
 import com.showpass.model.Ticket;
 import com.showpass.model.Order;
 import com.showpass.model.User;
 import com.showpass.model.enums.OrderStatus;
 import com.showpass.model.enums.TicketStatus;
+import com.showpass.model.enums.UserRole;
+import com.showpass.repository.EventRepository;
 import com.showpass.repository.TicketRepository;
 import com.showpass.repository.OrderRepository;
 import com.showpass.repository.UserRepository;
+import com.showpass.service.QrCodeService;
 import com.showpass.service.TicketService;
 
 import org.springframework.dao.DuplicateKeyException;
@@ -27,15 +32,19 @@ public class TicketServiceImpl implements TicketService {
     private final OrderRepository orderRepository;
     private final UserRepository userRepository;
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+    private final QrCodeService qrCodeService;
+    private final EventRepository eventRepository;
 
     public TicketServiceImpl(
             TicketRepository ticketRepository,
             OrderRepository orderRepository,
-            UserRepository userRepository
+            UserRepository userRepository, QrCodeService qrCodeService, EventRepository eventRepository
     ) {
         this.ticketRepository = ticketRepository;
         this.orderRepository = orderRepository;
         this.userRepository = userRepository;
+        this.qrCodeService = qrCodeService;
+        this.eventRepository = eventRepository;
     }
 
     private String generateQrToken() {
@@ -167,6 +176,92 @@ public class TicketServiceImpl implements TicketService {
         }
 
         return mapToResponse(ticket);
+    }
+
+    @Override
+    public byte[] getMyTicketQrCode(
+            String ticketId,
+            String userEmail
+    ) {
+        TicketResponse ticket = getTicketById(ticketId, userEmail);
+
+        return qrCodeService.generateQrCode(
+                ticket.qrToken(),
+                300,
+                300
+        );
+    }
+
+    @Override
+    public TicketResponse checkInTicket(
+            String qrToken,
+            String organizerEmail
+    ) {
+        // 1. Find ticket using QR token
+        Ticket ticket = ticketRepository.findByQrToken(qrToken)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("Invalid ticket QR code")
+                );
+
+        // 2. Find authenticated user
+        User user = userRepository.findByEmail(
+                organizerEmail.trim().toLowerCase(Locale.ROOT)
+        ).orElseThrow(() ->
+                new ResourceNotFoundException("User not found")
+        );
+
+        // 3. Verify user role
+        boolean isAdmin = user.getRole() == UserRole.ADMIN;
+        boolean isOrganizer = user.getRole() == UserRole.ORGANIZER;
+
+        if (!isAdmin && !isOrganizer) {
+            throw new ForbiddenException(
+                    "Only organizers and admins can check in tickets"
+            );
+        }
+
+        // 4. Verify event exists
+        Event event = eventRepository.findById(ticket.getEventId())
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("Event not found")
+                );
+
+        // 5. Verify organizer owns the event
+        if (isOrganizer && !event.getOrganizerId().equals(user.getId())) {
+            throw new ForbiddenException(
+                    "You are not authorized to check in tickets for this event"
+            );
+        }
+
+        // 6. Verify ticket is eligible for check-in
+        if (ticket.getStatus() != TicketStatus.ISSUED) {
+            throw new BadRequestException(
+                    "Ticket has already been checked in or is no longer valid"
+            );
+        }
+
+        // 7. Atomically update ticket status
+        Instant checkedInAt = Instant.now();
+
+        long updated = ticketRepository.checkInTicket(
+                ticket.getId(),
+                ticket.getEventId(),
+                checkedInAt
+        );
+
+        if (updated != 1) {
+            throw new BadRequestException(
+                    "Ticket has already been checked in or is no longer valid"
+            );
+        }
+
+        // 8. Retrieve updated ticket
+        Ticket checkedInTicket = ticketRepository.findById(ticket.getId())
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("Ticket not found")
+                );
+
+        return mapToResponse(checkedInTicket);
     }
 
     private TicketResponse mapToResponse(Ticket ticket) {

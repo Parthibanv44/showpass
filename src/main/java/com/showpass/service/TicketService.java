@@ -14,4 +14,14 @@ public interface TicketService {
             String ticketId,
             String userEmail
     );
+
+    byte[] getMyTicketQrCode(
+            String ticketId,
+            String userEmail
+    );
+
+    TicketResponse checkInTicket(
+            String qrToken,
+            String organizerEmail
+    );
 }

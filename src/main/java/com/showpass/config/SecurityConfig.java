@@ -69,6 +69,19 @@ public class SecurityConfig {
                         .hasRole("CUSTOMER")
                         .requestMatchers("/api/v1/orders/**").hasRole("CUSTOMER")
                         .requestMatchers("/api/v1/payments/**").hasRole("CUSTOMER")
+                                // Customer ticket endpoints
+                                .requestMatchers(
+                                        HttpMethod.GET,
+                                        "/api/v1/tickets/my",
+                                        "/api/v1/tickets/*",
+                                        "/api/v1/tickets/*/qr"
+                                ).hasRole("CUSTOMER")
+
+// Organizer and admin check-in endpoint
+                                .requestMatchers(
+                                        HttpMethod.POST,
+                                        "/api/v1/tickets/check-in"
+                                ).hasAnyRole("ORGANIZER", "ADMIN")
                         .anyRequest().authenticated()
                 )
                 .exceptionHandling(exception -> exception
