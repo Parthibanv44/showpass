@@ -18,11 +18,8 @@ import com.showpass.repository.OrderRepository;
 import com.showpass.repository.PaymentRepository;
 import com.showpass.repository.ReservationRepository;
 import com.showpass.repository.UserRepository;
-import com.showpass.service.PaymentGatewayService;
-import com.showpass.service.PaymentGatewaySession;
-import com.showpass.service.PaymentService;
+import com.showpass.service.*;
 
-import com.showpass.service.PromoCodeService;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -43,6 +40,7 @@ public class PaymentServiceImpl implements PaymentService {
     private final PaymentGatewayService paymentGatewayService;
     private final ReservationRedisService reservationRedisService;
     private final PromoCodeService promoCodeService;
+    private final TicketService ticketService;
 
     public PaymentServiceImpl(
             PaymentRepository paymentRepository,
@@ -50,7 +48,7 @@ public class PaymentServiceImpl implements PaymentService {
             ReservationRepository reservationRepository,
             UserRepository userRepository,
             PaymentGatewayService paymentGatewayService,
-            ReservationRedisService reservationRedisService, PromoCodeService promoCodeService
+            ReservationRedisService reservationRedisService, PromoCodeService promoCodeService, TicketService ticketService
     ) {
         this.paymentRepository = paymentRepository;
         this.orderRepository = orderRepository;
@@ -59,6 +57,7 @@ public class PaymentServiceImpl implements PaymentService {
         this.paymentGatewayService = paymentGatewayService;
         this.reservationRedisService = reservationRedisService;
         this.promoCodeService = promoCodeService;
+        this.ticketService = ticketService;
     }
 
     @Override
@@ -405,7 +404,11 @@ public class PaymentServiceImpl implements PaymentService {
             );
         }
 
-        // Complete only after both reservation and order are confirmed.
+        // Issue tickets only after reservation and order confirmation.
+        // This must succeed before payment settlement is completed.
+        ticketService.issueTickets(order.getId());
+
+        // Complete payment only after tickets are issued.
         paymentRepository.completePaymentSettlement(payment.getId());
 
         Payment updatedPayment = paymentRepository.findById(payment.getId())

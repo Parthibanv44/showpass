@@ -14,6 +14,7 @@ import com.showpass.service.PaymentGatewayService;
 import com.showpass.service.PaymentGatewaySession;
 
 import com.showpass.service.PromoCodeService;
+import com.showpass.service.TicketService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -56,6 +57,9 @@ class PaymentServiceImplTest {
 
     @InjectMocks
     private PaymentServiceImpl paymentService;
+
+    @Mock
+    private TicketService ticketService;
 
     private User user;
     private Order order;
@@ -248,6 +252,9 @@ class PaymentServiceImplTest {
 
         verify(promoCodeService, never())
                 .releasePromoCodeRedemption(anyString());
+
+        verify(ticketService, times(1))
+                .issueTickets(order.getId());
     }
 
 
@@ -311,6 +318,9 @@ class PaymentServiceImplTest {
 
         verify(promoCodeService, times(1))
                 .releasePromoCodeRedemption(order.getId());
+
+        verify(ticketService, never())
+                .issueTickets(anyString());
     }
 
 
@@ -773,6 +783,9 @@ class PaymentServiceImplTest {
 
         verify(paymentRepository)
                 .completePaymentSettlement("payment-123");
+
+        verify(ticketService, times(1))
+                .issueTickets("order-123");
     }
 
 
@@ -908,5 +921,58 @@ class PaymentServiceImplTest {
         verify(orderRepository).markOrderExpired("order-123");
 
         verify(paymentRepository).completePaymentExpiry("payment-123");
+    }
+
+    @Test
+    void processMockPayment_shouldKeepSettlementPendingWhenTicketIssuanceFails() {
+
+        mockUser();
+
+        MockPaymentRequest request = new MockPaymentRequest();
+        request.setSuccess(true);
+
+        when(paymentRepository.findByPaymentReference("SP_PAY_TEST123"))
+                .thenReturn(Optional.of(payment));
+
+        when(paymentRepository.claimPaymentSettlement(
+                eq("payment-123"),
+                any(Instant.class),
+                eq("MOCK_TXN_123")
+        )).thenReturn(1L);
+
+        when(orderRepository.findById("order-123"))
+                .thenReturn(Optional.of(order));
+
+        when(reservationRepository.findById("reservation-123"))
+                .thenReturn(Optional.of(reservation));
+
+        when(reservationRedisService.confirmReservation("reservation-123"))
+                .thenReturn(true);
+
+        when(reservationRepository.markPaymentReservationConfirmed(
+                "reservation-123"
+        )).thenReturn(1L);
+
+        when(orderRepository.markOrderConfirmed(
+                "order-123",
+                "payment-123"
+        )).thenReturn(1L);
+
+        when(ticketService.issueTickets("order-123"))
+                .thenThrow(new RuntimeException("Temporary ticket issuance failure"));
+
+        assertThrows(
+                RuntimeException.class,
+                () -> paymentService.processMockPayment(
+                        "SP_PAY_TEST123",
+                        request,
+                        "customer@example.com"
+                )
+        );
+
+        verify(ticketService).issueTickets("order-123");
+
+        verify(paymentRepository, never())
+                .completePaymentSettlement("payment-123");
     }
 }
