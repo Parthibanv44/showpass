@@ -85,6 +85,10 @@ public class EventServiceImpl implements EventService {
             return mapToResponse(event);
         }
 
+        if (requesterEmail == null || requesterEmail.isBlank()) {
+            throw new ResourceNotFoundException("Event not found");
+        }
+
         // Draft and cancelled events are visible only to their owner.
         User requester = userRepository.findByEmail(
                 requesterEmail.trim().toLowerCase(Locale.ROOT)

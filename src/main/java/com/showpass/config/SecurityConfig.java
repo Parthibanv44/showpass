@@ -50,40 +50,33 @@ public class SecurityConfig {
                                 "/api/v1/auth/login"
                         ).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/events").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/events").hasRole("ORGANIZER")
-                        .requestMatchers(HttpMethod.GET, "/api/v1/events/my").hasRole("ORGANIZER")
+
+// Organizer-only endpoint must come first
+                        .requestMatchers(HttpMethod.GET, "/api/v1/events/my")
+                        .hasRole("ORGANIZER")
+
+// Public event details
+                        .requestMatchers(HttpMethod.GET, "/api/v1/events/*")
+                        .permitAll()
+
+                        .requestMatchers(HttpMethod.POST, "/api/v1/events")
+                        .hasRole("ORGANIZER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/venues/city/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/venues/my").hasRole("ORGANIZER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/venues/*").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/venues").hasRole("ORGANIZER")
-                        .requestMatchers(
-                                HttpMethod.GET,
-                                "/api/v1/events/*/ticket-types"
-                        ).permitAll()
-
-                        .requestMatchers(
-                                HttpMethod.POST,
-                                "/api/v1/events/*/ticket-types"
-                        ).hasRole("ORGANIZER")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/events/*/ticket-types").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/events/*/ticket-types").hasRole("ORGANIZER")
                         .requestMatchers("/api/v1/reservations/**")
                         .hasRole("CUSTOMER")
                         .requestMatchers("/api/v1/orders/**").hasRole("CUSTOMER")
                         .requestMatchers("/api/v1/payments/**").hasRole("CUSTOMER")
-                                // Customer ticket endpoints
-                                .requestMatchers(
-                                        HttpMethod.GET,
-                                        "/api/v1/tickets/my",
-                                        "/api/v1/tickets/*",
-                                        "/api/v1/tickets/*/qr"
-                                ).hasRole("CUSTOMER")
+                        // Customer ticket endpoints
+                        .requestMatchers(HttpMethod.GET, "/api/v1/tickets/my", "/api/v1/tickets/*", "/api/v1/tickets/*/qr").hasRole("CUSTOMER")
 
 // Organizer and admin check-in endpoint
-                                .requestMatchers(
-                                        HttpMethod.POST,
-                                        "/api/v1/tickets/check-in"
-                                ).hasAnyRole("ORGANIZER", "ADMIN")
-                        .anyRequest().authenticated()
-                )
+                        .requestMatchers(HttpMethod.POST, "/api/v1/tickets/check-in").hasAnyRole("ORGANIZER", "ADMIN")
+                        .anyRequest().authenticated())
                 .exceptionHandling(exception -> exception
                         .authenticationEntryPoint(
                                 new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)

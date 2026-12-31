@@ -2,6 +2,7 @@ package com.showpass.dto.request;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 public class UserRequest {
@@ -14,7 +15,12 @@ public class UserRequest {
     private String email;
 
     @NotBlank(message = "Password is required")
-    @Size(min = 8, message = "Password must contain at least 8 characters")
+    @Size(min = 8, max = 64,
+            message = "Password must contain between 8 and 64 characters")
+    @Pattern(
+            regexp = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[@#$%^&+=!]).{8,64}$",
+            message = "Password must contain uppercase, lowercase, number and special character"
+    )
     private String password;
 
     public String getName() {

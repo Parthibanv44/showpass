@@ -51,8 +51,12 @@ public class EventController {
             @PathVariable String id,
             Authentication authentication) {
 
+        String requesterEmail = authentication != null
+                ? authentication.getName()
+                : null;
+
         return ResponseEntity.ok(
-                eventService.getEventById(id, authentication.getName())
+                eventService.getEventById(id, requesterEmail)
         );
     }
 
